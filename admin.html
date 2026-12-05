@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LUCKY 100 - 관리자</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+  <!-- 상단 헤더 -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <a href="./index.html" class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm shrink-0">
+          100
+        </a>
+        <div class="min-w-0">
+          <h1 class="font-extrabold text-base sm:text-lg truncate">LUCKY 100 관리자</h1>
+          <p id="adminEmailDisplay" class="text-xs text-slate-500 truncate">로그인이 필요합니다</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- 자동 저장 상태 배지 -->
+        <span id="saveStatusBadge" class="hidden inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span>저장 완료</span>
+        </span>
+        <a href="./index.html" target="_blank" rel="noopener" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition">
+          참가자 화면 보기
+        </a>
+        <button id="logoutBtn" type="button" class="hidden text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white transition">
+          로그아웃
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <!-- 1. Supabase 연결 설정 화면 (미설정 시) -->
+    <section id="configPanel" class="hidden max-w-lg mx-auto bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+      <div>
+        <h2 class="text-xl font-extrabold">Supabase 연결 설정</h2>
+        <p class="text-xs text-slate-500 mt-1">
+          Supabase 프로젝트의 URL과 공개용 Anon Key를 입력해 주세요. (비밀키인 service_role 키는 절대 입력하지 마세요.)
+        </p>
+      </div>
+      <form id="configForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Project URL</label>
+          <input id="cfgUrlInput" type="url" required placeholder="https://xxxxx.supabase.co" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Anon (Public) Key</label>
+          <input id="cfgKeyInput" type="text" required placeholder="eyJhbGciOi..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+          연결 정보 저장 및 새로고침
+        </button>
+      </form>
+    </section>
+
+    <!-- 2. 관리자 로그인 화면 -->
+    <section id="loginPanel" class="hidden max-w-md mx-auto bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5">
+      <div class="text-center">
+        <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-xl mx-auto mb-3">🔐</div>
+        <h2 class="text-xl font-extrabold">관리자 로그인</h2>
+        <p class="text-xs text-slate-500 mt-1">Supabase Auth에 등록된 관리자 계정으로 로그인하세요.</p>
+      </div>
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label for="loginEmail" class="block text-xs font-bold text-slate-700 mb-1">관리자 이메일</label>
+          <input id="loginEmail" type="email" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="admin@example.com" />
+        </div>
+        <div>
+          <label for="loginPassword" class="block text-xs font-bold text-slate-700 mb-1">비밀번호</label>
+          <input id="loginPassword" type="password" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="••••••••" />
+        </div>
+        <button id="loginSubmitBtn" type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+          로그인
+        </button>
+      </form>
+      <p id="loginErrorMsg" class="hidden text-xs text-rose-600 font-semibold text-center"></p>
+    </section>
+
+    <!-- 3. 관리자 대시보드 (로그인 후 표시) -->
+    <section id="dashboardPanel" class="hidden space-y-6">
+      <!-- 상단 요약 통계 -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <span class="text-xs font-semibold text-slate-500">총 참가자</span>
+          <p id="statParticipants" class="text-2xl font-black mt-1">0명</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <span class="text-xs font-semibold text-slate-500">남은 번호</span>
+          <p id="statAvailable" class="text-2xl font-black mt-1 text-indigo-600">100개</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <span class="text-xs font-semibold text-slate-500">추첨 완료</span>
+          <p id="statDraws" class="text-2xl font-black mt-1 text-amber-600">0회</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <span class="text-xs font-semibold text-slate-500">참가 등록 상태</span>
+          <p id="statRegStatus" class="text-lg font-extrabold mt-1.5 text-emerald-600">모집 중</p>
+        </div>
+      </div>
+
+      <!-- 탭 네비게이션 -->
+      <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <button type="button" data-tab="draw" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white transition">🎱 추첨 관리</button>
+        <button type="button" data-tab="participants" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition">👥 참가자 관리</button>
+        <button type="button" data-tab="settings" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition">🎨 사이트 편집 (자동 저장)</button>
+        <button type="button" data-tab="backup" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition">💾 백업 및 복원</button>
+      </div>
+
+      <!-- 탭 1: 추첨 관리 -->
+      <div id="tab-draw" class="tab-panel grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-extrabold">실시간 로또 추첨기</h2>
+              <p id="adminDrawStatusText" class="text-xs text-slate-500 mt-0.5">추첨 대기 중입니다.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="startDrawBtn" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition shadow-sm">
+                ▶ 추첨 시작
+              </button>
+              <button id="stopDrawBtn" type="button" class="px-3.5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm transition">
+                ⏹ 중단/대기
+              </button>
+            </div>
+          </div>
+
+          <div class="lotto-machine-wrap relative">
+            <canvas id="adminLottoCanvas" class="block w-full"></canvas>
+            <div id="adminDrawnOverlay" class="hidden absolute inset-0 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center">
+              <span id="adminDrawnRoundBadge" class="text-xs font-bold uppercase tracking-wider text-amber-300 mb-3">제 1회 당첨 번호</span>
+              <div id="adminDrawnBallDisplay" class="lotto-ball w-24 h-24 text-4xl ball-yellow">7</div>
+              <p id="adminWinnerInfo" class="text-sm font-bold text-white mt-4"></p>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg font-extrabold">과거 추첨 기록</h2>
+            <button id="resetDrawsBtn" type="button" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition">
+              기록 전체 초기화
+            </button>
+          </div>
+          <div id="adminDrawHistoryList" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+            <p class="text-xs text-slate-400">추첨 기록이 없습니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 탭 2: 참가자 관리 -->
+      <div id="tab-participants" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex-1 min-w-[220px]">
+              <input id="participantSearchInput" type="search" placeholder="학번, 이름, 번호로 검색..." class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button id="openAddParticipantBtn" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+              + 참가자 수동 추가
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                  <th class="py-3 px-3">번호</th>
+                  <th class="py-3 px-3">학번</th>
+                  <th class="py-3 px-3">이름</th>
+                  <th class="py-3 px-3">등록 일시</th>
+                  <th class="py-3 px-3 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody id="participantTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 탭 3: 사이트 편집 (자동 저장) -->
+      <div id="tab-settings" class="tab-panel hidden space-y-6">
+        <div class="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+          <span>입력하거나 색상을 변경하면 <strong>저장 버튼 없이 자동으로 데이터베이스에 저장</strong>되고 참가자 화면에 즉시 반영됩니다.</span>
+          <button id="resetDefaultSettingsBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 font-bold text-xs hover:bg-indigo-100 transition">
+            기본값으로 되돌리기
+          </button>
+        </div>
+
+        <form id="settingsForm" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- 문구 및 항목 제목 설정 -->
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+            <h3 class="text-base font-extrabold border-b border-slate-100 pb-2">문구 및 항목 제목</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">사이트 제목</label>
+                <input data-setting="siteTitle" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">부제목</label>
+                <input data-setting="siteSubtitle" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-bold text-slate-600">공지사항</label>
+                <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                  <input data-setting="noticeEnabled" type="checkbox" class="rounded" />
+                  표시하기
+                </label>
+              </div>
+              <textarea data-setting="noticeText" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></textarea>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">참가 안내 문구</label>
+              <textarea data-setting="guideText" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">입력 섹션 제목</label>
+                <input data-setting="formSectionTitle" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">번호판 제목</label>
+                <input data-setting="boardSectionTitle" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">결과 화면 제목</label>
+                <input data-setting="resultSectionTitle" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">학번 입력란 이름</label>
+                <input data-setting="studentIdLabel" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">학번 예시 문구</label>
+                <input data-setting="studentIdPlaceholder" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">이름 입력란 이름</label>
+                <input data-setting="nameLabel" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">이름 예시 문구</label>
+                <input data-setting="namePlaceholder" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">참가 등록 버튼 문구</label>
+              <input data-setting="submitButtonText" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+            </div>
+          </div>
+
+          <!-- 디자인 & 번호 범위 & 추첨 설정 -->
+          <div class="space-y-6">
+            <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold">디자인 및 색상 설정</h3>
+                <div class="flex gap-1.5">
+                  <button type="button" data-preset="indigo" class="theme-preset text-xs px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-semibold">인디고</button>
+                  <button type="button" data-preset="emerald" class="theme-preset text-xs px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold">민트</button>
+                  <button type="button" data-preset="rose" class="theme-preset text-xs px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-semibold">로즈</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
+                  <input data-setting="bgColor" type="color" class="w-8 h-8 rounded cursor-pointer border-0" />
+                  <span class="text-xs font-bold">배경색</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
+                  <input data-setting="cardBgColor" type="color" class="w-8 h-8 rounded cursor-pointer border-0" />
+                  <span class="text-xs font-bold">카드색</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
+                  <input data-setting="textColor" type="color" class="w-8 h-8 rounded cursor-pointer border-0" />
+                  <span class="text-xs font-bold">글자색</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
+                  <input data-setting="primaryColor" type="color" class="w-8 h-8 rounded cursor-pointer border-0" />
+                  <span class="text-xs font-bold">버튼색</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
+                  <input data-setting="accentColor" type="color" class="w-8 h-8 rounded cursor-pointer border-0" />
+                  <span class="text-xs font-bold">강조색</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+              <h3 class="text-base font-extrabold border-b border-slate-100 pb-2">번호 범위 및 추첨 규칙</h3>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">시작 번호</label>
+                  <input data-setting="minNumber" type="number" min="1" max="500" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">끝 번호</label>
+                  <input data-setting="maxNumber" type="number" min="1" max="500" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+              </div>
+
+              <div class="space-y-2.5 pt-1">
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 cursor-pointer">
+                  <span class="text-sm font-semibold">참가 등록 받기 (열림/마감)</span>
+                  <input data-setting="registrationOpen" type="checkbox" class="w-4 h-4 rounded" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 cursor-pointer">
+                  <span class="text-sm font-semibold">참가자 화면에 추첨 결과 공개</span>
+                  <input data-setting="showResultScreen" type="checkbox" class="w-4 h-4 rounded" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 cursor-pointer">
+                  <span class="text-sm font-semibold">이미 등록된 학번 중복 등록 허용</span>
+                  <input data-setting="allowDuplicateStudent" type="checkbox" class="w-4 h-4 rounded" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 cursor-pointer">
+                  <span class="text-sm font-semibold">이미 추첨된 공 다시 추첨 허용</span>
+                  <input data-setting="allowRepeatDraw" type="checkbox" class="w-4 h-4 rounded" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 cursor-pointer">
+                  <span class="text-sm font-semibold">참가자가 선택한 번호 중에서만 추첨</span>
+                  <input data-setting="drawFromRegisteredOnly" type="checkbox" class="w-4 h-4 rounded" />
+                </label>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- 탭 4: 백업 및 복원 -->
+      <div id="tab-backup" class="tab-panel hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
+          <h3 class="text-lg font-extrabold">데이터 백업 (내보내기)</h3>
+          <p class="text-sm text-slate-500">
+            현재 등록된 모든 참가자 목록, 추첨 기록, 사이트 설정을 JSON 파일로 다운로드합니다.
+          </p>
+          <button id="exportBackupBtn" type="button" class="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">
+            ⬇ 전체 데이터 백업 다운로드 (.json)
+          </button>
+        </div>
+
+        <div class="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
+          <h3 class="text-lg font-extrabold">데이터 복원 (가져오기)</h3>
+          <p class="text-sm text-slate-500">
+            이전에 백업한 JSON 파일을 선택하면 기존 데이터를 교체하여 복원합니다.
+          </p>
+          <input id="importBackupInput" type="file" accept=".json,application/json" class="block w-full text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200" />
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 참가자 추가/수정 모달 -->
+  <div id="participantModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 id="modalTitle" class="text-lg font-extrabold">참가자 수정</h3>
+        <button id="closeModalBtn" type="button" class="text-slate-400 hover:text-slate-700 font-bold text-lg">✕</button>
+      </div>
+      <form id="participantModalForm" class="space-y-3">
+        <input id="modalParticipantId" type="hidden" />
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">학번</label>
+          <input id="modalStudentId" type="text" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">이름</label>
+          <input id="modalName" type="text" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">번호</label>
+          <input id="modalNumber" type="number" min="1" max="500" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="cancelModalBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-sm">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 확인 모달 (alert/confirm 대체) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-xl">
+      <h3 id="confirmTitle" class="text-lg font-extrabold">확인</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm">취소</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-sm">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 space-y-2 max-w-xs w-full pointer-events-none"></div>
+
+  <script type="module" src="./js/admin.js"></script>
+</body>
+</html>

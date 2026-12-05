@@ -135,15 +135,20 @@ function renderNumberGrid() {
     btn.textContent = String(num);
     btn.className = 'number-cell';
 
+    const allowDupNum = state.settings.allowDuplicateNumber !== false;
     if (isDrawn) {
       btn.classList.add('drawn-hit');
       btn.disabled = true;
       btn.title = `${num}번 (당첨 번호)`;
-    } else if (isTaken) {
+    } else if (isTaken && !allowDupNum) {
       btn.classList.add('taken');
       btn.disabled = true;
       btn.title = `${num}번 (이미 선택됨)`;
     } else {
+      if (isTaken && allowDupNum) {
+        btn.classList.add('ring-2', 'ring-indigo-200', 'bg-indigo-50/70');
+        btn.title = `${num}번 (다른 참가자가 선택함 · 중복 선택 가능)`;
+      }
       if (state.selectedNumber === num) {
         btn.classList.add('selected');
       }
@@ -165,7 +170,7 @@ function renderNumberGrid() {
   const availableCount = Math.max(0, totalCount - takenInRange);
   els.boardStatsText.textContent = `선택 가능 ${availableCount}개 / 전체 ${totalCount}개`;
 
-  if (state.selectedNumber != null && state.takenNumbers.has(state.selectedNumber)) {
+  if (state.selectedNumber != null && state.settings.allowDuplicateNumber === false && state.takenNumbers.has(state.selectedNumber)) {
     state.selectedNumber = null;
     renderSelectedPreview();
   }

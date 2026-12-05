@@ -12,14 +12,17 @@ create table if not exists public.admin_users (
   created_at timestamptz not null default now()
 );
 
--- 3. 참가자 테이블 (개인정보 포함: 일반 참가자 직접 조회 불가)
+-- 3. 참가자 테이블 (개인정보 포함: 일반 참가자 직접 조회 불가, 번호 중복 허용)
 create table if not exists public.participants (
   id uuid primary key default gen_random_uuid(),
   student_id text not null,
   name text not null,
-  number integer not null unique,
+  number integer not null,
   created_at timestamptz not null default now()
 );
+
+-- 기존 테이블에 number UNIQUE 제약이 있다면 제거 (번호 중복 허용)
+alter table public.participants drop constraint if exists participants_number_key;
 
 -- 4. 사이트 설정 및 디자인 테이블 (단일 행 id = 1)
 create table if not exists public.app_settings (
@@ -46,7 +49,7 @@ values (
     "siteSubtitle": "학급 행사 부스 행운의 로또 추첨",
     "noticeEnabled": true,
     "noticeText": "1번부터 100번까지 원하는 행운의 번호를 선택하고 등록해 주세요!",
-    "guideText": "학번과 이름을 입력한 뒤, 아직 선택되지 않은 번호 중 하나를 골라 등록 버튼을 눌러주세요.",
+    "guideText": "학번과 이름을 입력한 뒤, 원하는 번호를 골라 등록 버튼을 눌러주세요. (동일 학번 1회만 등록 가능)",
     "formSectionTitle": "참가자 정보 입력",
     "boardSectionTitle": "번호 선택 현황",
     "resultSectionTitle": "실시간 추첨 결과",
@@ -64,6 +67,7 @@ values (
     "maxNumber": 100,
     "registrationOpen": true,
     "allowDuplicateStudent": false,
+    "allowDuplicateNumber": true,
     "allowRepeatDraw": false,
     "drawFromRegisteredOnly": true,
     "showResultScreen": true,
@@ -78,8 +82,6 @@ values (
 on conflict (id) do nothing;
 
 -- 6. 관리자 권한 확인 함수
--- admin_users 테이블이 비어있으면 인증된(authenticated) 모든 사용자를 관리자로 간주하고,
--- admin_users에 이메일이 등록되어 있으면 해당 이메일만 관리자로 허용합니다.
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -118,12 +120,9 @@ drop policy if exists "draws_admin_insert" on public.draws;
 drop policy if exists "draws_admin_update" on public.draws;
 drop policy if exists "draws_admin_delete" on public.draws;
 
--- admin_users 정책: 관리자만 조회/수정
 create policy "admin_users_admin_only" on public.admin_users
   for all using (public.is_admin()) with check (public.is_admin());
 
--- participants 정책: 개인정보 보호! 관리자만 조회/추가/수정/삭제 가능
--- 일반 참가자(anon)는 직접 SELECT 불가 (RPC를 통해서만 번호 목록 조회 및 등록)
 create policy "participants_admin_select" on public.participants
   for select using (public.is_admin());
 
@@ -136,7 +135,6 @@ create policy "participants_admin_update" on public.participants
 create policy "participants_admin_delete" on public.participants
   for delete using (public.is_admin());
 
--- app_settings 정책: 누구나 설정 조회 가능, 관리자만 수정 가능
 create policy "app_settings_public_select" on public.app_settings
   for select using (true);
 
@@ -146,7 +144,6 @@ create policy "app_settings_admin_insert" on public.app_settings
 create policy "app_settings_admin_update" on public.app_settings
   for update using (public.is_admin()) with check (public.is_admin());
 
--- draws 정책: 당첨 번호만 저장되므로 누구나 조회 가능, 관리자만 생성/수정/삭제
 create policy "draws_public_select" on public.draws
   for select using (true);
 
@@ -163,7 +160,7 @@ create policy "draws_admin_delete" on public.draws
 -- 8. 안전한 서버 측 RPC 함수들
 -- ============================================================
 
--- 8-1. 선택된 번호만 공개 조회 (학번/이름 등 개인정보 절대 미포함)
+-- 8-1. 선택된 번호만 공개 조회 (중복 제거, 개인정보 절대 미포함)
 create or replace function public.get_taken_numbers()
 returns integer[]
 language sql
@@ -171,11 +168,11 @@ security definer
 stable
 set search_path = public
 as $$
-  select coalesce(array_agg(number order by number), '{}'::integer[])
+  select coalesce(array_agg(distinct number order by number), '{}'::integer[])
   from public.participants;
 $$;
 
--- 8-2. 참가자 등록 RPC (번호 범위/중복/모집상태 서버 검증 후 등록)
+-- 8-2. 참가자 등록 RPC (학번 중복 차단, 번호 중복 설정 반영)
 create or replace function public.register_participant(
   p_student_id text,
   p_name text,
@@ -192,6 +189,7 @@ declare
   v_max integer;
   v_reg_open boolean;
   v_allow_dup_student boolean;
+  v_allow_dup_number boolean;
   v_clean_student_id text;
   v_clean_name text;
 begin
@@ -211,6 +209,7 @@ begin
   v_max := coalesce((v_settings ->> 'maxNumber')::integer, 100);
   v_reg_open := coalesce((v_settings ->> 'registrationOpen')::boolean, true);
   v_allow_dup_student := coalesce((v_settings ->> 'allowDuplicateStudent')::boolean, false);
+  v_allow_dup_number := coalesce((v_settings ->> 'allowDuplicateNumber')::boolean, true);
 
   if not v_reg_open then
     return jsonb_build_object('success', false, 'message', '현재 참가 등록이 마감되었습니다.');
@@ -220,12 +219,14 @@ begin
     return jsonb_build_object('success', false, 'message', format('%s번부터 %s번 사이의 번호를 선택해 주세요.', v_min, v_max));
   end if;
 
-  if exists (select 1 from public.participants where number = p_number) then
-    return jsonb_build_object('success', false, 'message', format('%s번은 이미 다른 참가자가 선택했습니다.', p_number));
+  -- 학번 중복 체크 (동일 학번 두 번 등록 방지)
+  if not v_allow_dup_student and exists (select 1 from public.participants where lower(student_id) = lower(v_clean_student_id)) then
+    return jsonb_build_object('success', false, 'message', '이미 등록된 학번입니다. 같은 학번으로 두 번 등록할 수 없습니다.');
   end if;
 
-  if not v_allow_dup_student and exists (select 1 from public.participants where student_id = v_clean_student_id) then
-    return jsonb_build_object('success', false, 'message', '이미 등록된 학번입니다. 수정이 필요하면 관리자에게 문의하세요.');
+  -- 번호 중복 체크 (allowDuplicateNumber가 false일 때만 차단)
+  if not v_allow_dup_number and exists (select 1 from public.participants where number = p_number) then
+    return jsonb_build_object('success', false, 'message', format('%s번은 이미 다른 참가자가 선택했습니다.', p_number));
   end if;
 
   insert into public.participants (student_id, name, number)
@@ -236,13 +237,10 @@ begin
     'number', p_number,
     'message', format('%s번 등록이 완료되었습니다!', p_number)
   );
-exception
-  when unique_violation then
-    return jsonb_build_object('success', false, 'message', '이미 선택된 번호입니다. 다른 번호를 선택해 주세요.');
 end;
 $$;
 
--- 8-3. 서버 측 안전 무작위 추첨 RPC (관리자 전용)
+-- 8-3. 서버 측 안전 무작위 추첨 RPC (관리자 전용, 중복 선택된 번호도 공정 추첨)
 create or replace function public.perform_draw()
 returns jsonb
 language plpgsql
@@ -270,16 +268,19 @@ begin
   v_registered_only := coalesce((v_settings ->> 'drawFromRegisteredOnly')::boolean, true);
 
   if v_registered_only then
-    select p.number into v_picked
-    from public.participants p
-    where p.number between v_min and v_max
-      and (
-        v_allow_repeat
-        or not exists (
-          select 1 from public.draws d
-          where d.drawn_number = p.number and d.status = 'completed'
+    select t.number into v_picked
+    from (
+      select distinct p.number
+      from public.participants p
+      where p.number between v_min and v_max
+        and (
+          v_allow_repeat
+          or not exists (
+            select 1 from public.draws d
+            where d.drawn_number = p.number and d.status = 'completed'
+          )
         )
-      )
+    ) t
     order by random()
     limit 1;
   else
@@ -308,7 +309,6 @@ begin
   values (v_round, v_picked, 'completed')
   returning id into v_draw_id;
 
-  -- 실시간 화면 동기화를 위해 app_settings의 drawState 업데이트
   update public.app_settings
   set
     settings = jsonb_set(
@@ -389,3 +389,21 @@ begin
     alter publication supabase_realtime add table public.participants;
   end if;
 end $$;
+
+-- 10. 스키마, 테이블 및 RPC 실행 권한(GRANT) 명시
+grant usage on schema public to anon, authenticated;
+
+grant select on public.app_settings to anon, authenticated;
+grant insert, update on public.app_settings to authenticated;
+
+grant select on public.draws to anon, authenticated;
+grant insert, update, delete on public.draws to authenticated;
+
+grant select, insert, update, delete on public.participants to authenticated;
+grant select, insert, update, delete on public.admin_users to authenticated;
+
+grant execute on function public.is_admin() to anon, authenticated;
+grant execute on function public.get_taken_numbers() to anon, authenticated;
+grant execute on function public.register_participant(text, text, integer) to anon, authenticated;
+grant execute on function public.perform_draw() to authenticated;
+grant execute on function public.stop_draw() to authenticated;

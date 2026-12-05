@@ -1,11 +1,10 @@
 // ============================================================
 // LUCKY 100 - Supabase 연결 설정
-// 주의: 이곳에는 공개 가능한 Anon Key(Publishable Key)만 입력합니다.
+// 주의: 이곳에는 공개 가능한 Anon/Publishable Key만 입력합니다.
 // service_role 키 등 비밀키는 절대 프론트엔드에 넣지 마세요.
 // ============================================================
 
 export const SUPABASE_CONFIG = {
-  // Supabase 프로젝트 대시보드 > Project Settings > API에서 확인한 값을 입력하세요.
   url: 'https://sahmndxhneuqntaebrfg.supabase.co',
   anonKey: 'sb_publishable_6p94v3U9sLzxFsz9f7uxUA_cBL9bWYQ',
 };
@@ -33,6 +32,7 @@ export const DEFAULT_SETTINGS = {
   maxNumber: 100,
   registrationOpen: true,
   allowDuplicateStudent: false,
+  allowDuplicateNumber: true,
   allowRepeatDraw: false,
   drawFromRegisteredOnly: true,
   showResultScreen: true,

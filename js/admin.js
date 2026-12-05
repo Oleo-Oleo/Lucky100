@@ -246,11 +246,18 @@ function renderDrawHistory() {
     return;
   }
 
-  const byNumber = new Map(state.participants.map((p) => [p.number, p]));
+  const byNumber = new Map();
+  state.participants.forEach((p) => {
+    if (!byNumber.has(p.number)) byNumber.set(p.number, []);
+    byNumber.get(p.number).push(p);
+  });
   const sorted = [...state.draws].sort((a, b) => b.round - a.round);
 
   sorted.forEach((d) => {
-    const winner = byNumber.get(d.drawn_number);
+    const winners = byNumber.get(d.drawn_number) || [];
+    const winnerText = winners.length > 0
+      ? `당첨자(${winners.length}명): ${winners.map((w) => `${w.name}(${w.student_id})`).join(', ')}`
+      : '당첨자 없음 (미선택 번호)';
     const row = document.createElement('div');
     row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/70';
 
@@ -265,9 +272,7 @@ function renderDrawHistory() {
     info.className = 'min-w-0';
     const title = document.createElement('p');
     title.className = 'text-xs font-extrabold text-slate-800 truncate';
-    title.textContent = `제 ${d.round}회 · ${
-      winner ? `당첨자: ${winner.name} (${winner.student_id})` : '당첨자 없음 (미선택 번호)'
-    }`;
+    title.textContent = `제 ${d.round}회 · ${winnerText}`;
     const time = document.createElement('p');
     time.className = 'text-[11px] text-slate-400';
     time.textContent = new Date(d.created_at).toLocaleString('ko-KR');
@@ -489,15 +494,15 @@ els.startDrawBtn.addEventListener('click', async () => {
   }
 
   const { drawnNumber, round } = data;
-  const winner = state.participants.find((p) => p.number === drawnNumber);
+  const winners = state.participants.filter((p) => p.number === drawnNumber);
 
   adminMachine.playDraw({
     drawnNumber,
     round,
     durationMs: 2600,
     onReveal: () => {
-      els.adminWinnerInfo.textContent = winner
-        ? `당첨자: ${winner.name} (${winner.student_id})`
+      els.adminWinnerInfo.textContent = winners.length > 0
+        ? `당첨자(${winners.length}명): ${winners.map((w) => `${w.name}(${w.student_id})`).join(', ')}`
         : '해당 번호를 선택한 참가자가 없습니다.';
       els.startDrawBtn.disabled = false;
       loadAdminData();

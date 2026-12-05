@@ -6,8 +6,8 @@
 
 export const SUPABASE_CONFIG = {
   // Supabase 프로젝트 대시보드 > Project Settings > API에서 확인한 값을 입력하세요.
-  url: '',
-  anonKey: '',
+  url: 'https://sahmndxhneuqntaebrfg.supabase.co',
+  anonKey: 'sb_publishable_6p94v3U9sLzxFsz9f7uxUA_cBL9bWYQ',
 };
 
 export const DEFAULT_SETTINGS = {

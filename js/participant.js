@@ -106,7 +106,7 @@ function renderSettings() {
 
 function renderSelectedPreview() {
   if (state.selectedNumber == null) {
-    els.selectedNumberPreview.textContent = '오른쪽 번호판에서 선택';
+    els.selectedNumberPreview.textContent = '다음 번호판에서 선택';
     els.selectedBallPreview.classList.add('hidden');
   } else {
     els.selectedNumberPreview.textContent = `${state.selectedNumber}번 선택됨`;

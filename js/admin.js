@@ -71,6 +71,7 @@ const els = {
   adminDrawHistoryList: document.getElementById('adminDrawHistoryList'),
   participantSearchInput: document.getElementById('participantSearchInput'),
   openAddParticipantBtn: document.getElementById('openAddParticipantBtn'),
+  deleteAllParticipantsBtn: document.getElementById('deleteAllParticipantsBtn'),
   participantTableBody: document.getElementById('participantTableBody'),
   settingsForm: document.getElementById('settingsForm'),
   resetDefaultSettingsBtn: document.getElementById('resetDefaultSettingsBtn'),
@@ -540,6 +541,30 @@ els.resetDrawsBtn.addEventListener('click', async () => {
 // 참가자 검색 및 모달
 els.participantSearchInput.addEventListener('input', renderParticipantsTable);
 els.openAddParticipantBtn.addEventListener('click', () => openParticipantModal(null));
+els.deleteAllParticipantsBtn.addEventListener('click', async () => {
+  if (state.participants.length === 0) {
+    showToast('삭제할 참가자가 없습니다.', 'info');
+    return;
+  }
+  const ok = await askConfirm(
+    '참가자 전체 삭제',
+    `등록된 참가자 ${state.participants.length}명을 모두 삭제할까요? 이 작업은 되돌릴 수 없습니다.`
+  );
+  if (!ok) return;
+
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from('participants')
+    .delete()
+    .neq('id', '00000000-0000-0000-0000-000000000000');
+
+  if (error) {
+    showToast(`전체 삭제 실패: ${error.message}`, 'error');
+    return;
+  }
+  showToast('모든 참가자가 삭제되었습니다.', 'success');
+  await loadAdminData();
+});
 els.closeModalBtn.addEventListener('click', closeParticipantModal);
 els.cancelModalBtn.addEventListener('click', closeParticipantModal);
 

@@ -14,6 +14,7 @@ const state = {
   participants: [],
   draws: [],
   saveTimer: null,
+  selectedParticipantIds: new Set(),
 };
 
 const THEME_PRESETS = {
@@ -71,7 +72,8 @@ const els = {
   adminDrawHistoryList: document.getElementById('adminDrawHistoryList'),
   participantSearchInput: document.getElementById('participantSearchInput'),
   openAddParticipantBtn: document.getElementById('openAddParticipantBtn'),
-  deleteAllParticipantsBtn: document.getElementById('deleteAllParticipantsBtn'),
+  deleteSelectedParticipantsBtn: document.getElementById('deleteSelectedParticipantsBtn'),
+  selectAllParticipantsCheckbox: document.getElementById('selectAllParticipantsCheckbox'),
   participantTableBody: document.getElementById('participantTableBody'),
   settingsForm: document.getElementById('settingsForm'),
   resetDefaultSettingsBtn: document.getElementById('resetDefaultSettingsBtn'),
@@ -171,9 +173,9 @@ function renderStats() {
   }`;
 }
 
-function renderParticipantsTable() {
+function getFilteredParticipants() {
   const q = (els.participantSearchInput.value || '').trim().toLowerCase();
-  const filtered = state.participants.filter((p) => {
+  return state.participants.filter((p) => {
     if (!q) return true;
     return (
       String(p.number).includes(q) ||
@@ -181,18 +183,54 @@ function renderParticipantsTable() {
       (p.name || '').toLowerCase().includes(q)
     );
   });
+}
+
+function updateSelectionUI(filteredList = getFilteredParticipants()) {
+  const count = state.selectedParticipantIds.size;
+  els.deleteSelectedParticipantsBtn.textContent = `선택 항목 삭제 (${count})`;
+  els.deleteSelectedParticipantsBtn.disabled = count === 0;
+
+  if (filteredList.length === 0) {
+    els.selectAllParticipantsCheckbox.checked = false;
+    els.selectAllParticipantsCheckbox.indeterminate = false;
+    return;
+  }
+  const selectedInView = filteredList.filter((p) => state.selectedParticipantIds.has(p.id)).length;
+  els.selectAllParticipantsCheckbox.checked = selectedInView === filteredList.length;
+  els.selectAllParticipantsCheckbox.indeterminate = selectedInView > 0 && selectedInView < filteredList.length;
+}
+
+function renderParticipantsTable() {
+  const filtered = getFilteredParticipants();
 
   els.participantTableBody.innerHTML = '';
   if (filtered.length === 0) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td colspan="5" class="py-8 text-center text-slate-400 text-sm">표시할 참가자가 없습니다.</td>`;
+    tr.innerHTML = `<td colspan="6" class="py-8 text-center text-slate-400 text-sm">표시할 참가자가 없습니다.</td>`;
     els.participantTableBody.appendChild(tr);
+    updateSelectionUI(filtered);
     return;
   }
 
   filtered.forEach((p) => {
     const tr = document.createElement('tr');
     tr.className = 'hover:bg-slate-50 transition';
+
+    const checkTd = document.createElement('td');
+    checkTd.className = 'py-3 px-3';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'w-4 h-4 rounded cursor-pointer';
+    cb.checked = state.selectedParticipantIds.has(p.id);
+    cb.addEventListener('change', () => {
+      if (cb.checked) {
+        state.selectedParticipantIds.add(p.id);
+      } else {
+        state.selectedParticipantIds.delete(p.id);
+      }
+      updateSelectionUI();
+    });
+    checkTd.appendChild(cb);
 
     const numTd = document.createElement('td');
     numTd.className = 'py-3 px-3';
@@ -231,6 +269,7 @@ function renderParticipantsTable() {
     actionTd.appendChild(editBtn);
     actionTd.appendChild(delBtn);
 
+    tr.appendChild(checkTd);
     tr.appendChild(numTd);
     tr.appendChild(idTd);
     tr.appendChild(nameTd);
@@ -238,6 +277,7 @@ function renderParticipantsTable() {
     tr.appendChild(actionTd);
     els.participantTableBody.appendChild(tr);
   });
+  updateSelectionUI(filtered);
 }
 
 function renderDrawHistory() {
@@ -398,6 +438,8 @@ async function loadAdminData() {
   }
   if (!participantsRes.error && Array.isArray(participantsRes.data)) {
     state.participants = participantsRes.data;
+    const validIds = new Set(state.participants.map((p) => p.id));
+    state.selectedParticipantIds = new Set([...state.selectedParticipantIds].filter((id) => validIds.has(id)));
   } else if (participantsRes.error) {
     showToast(`참가자 조회 권한 오류: ${participantsRes.error.message}`, 'error');
   }
@@ -541,14 +583,25 @@ els.resetDrawsBtn.addEventListener('click', async () => {
 // 참가자 검색 및 모달
 els.participantSearchInput.addEventListener('input', renderParticipantsTable);
 els.openAddParticipantBtn.addEventListener('click', () => openParticipantModal(null));
-els.deleteAllParticipantsBtn.addEventListener('click', async () => {
-  if (state.participants.length === 0) {
-    showToast('삭제할 참가자가 없습니다.', 'info');
+els.selectAllParticipantsCheckbox.addEventListener('change', (e) => {
+  const filtered = getFilteredParticipants();
+  if (e.target.checked) {
+    filtered.forEach((p) => state.selectedParticipantIds.add(p.id));
+  } else {
+    filtered.forEach((p) => state.selectedParticipantIds.delete(p.id));
+  }
+  renderParticipantsTable();
+});
+
+els.deleteSelectedParticipantsBtn.addEventListener('click', async () => {
+  const ids = [...state.selectedParticipantIds];
+  if (ids.length === 0) {
+    showToast('삭제할 참가자를 먼저 선택해 주세요.', 'info');
     return;
   }
   const ok = await askConfirm(
-    '참가자 전체 삭제',
-    `등록된 참가자 ${state.participants.length}명을 모두 삭제할까요? 이 작업은 되돌릴 수 없습니다.`
+    '선택 항목 삭제',
+    `선택한 참가자 ${ids.length}명을 삭제할까요? 이 작업은 되돌릴 수 없습니다.`
   );
   if (!ok) return;
 
@@ -556,13 +609,14 @@ els.deleteAllParticipantsBtn.addEventListener('click', async () => {
   const { error } = await supabase
     .from('participants')
     .delete()
-    .neq('id', '00000000-0000-0000-0000-000000000000');
+    .in('id', ids);
 
   if (error) {
-    showToast(`전체 삭제 실패: ${error.message}`, 'error');
+    showToast(`삭제 실패: ${error.message}`, 'error');
     return;
   }
-  showToast('모든 참가자가 삭제되었습니다.', 'success');
+  state.selectedParticipantIds.clear();
+  showToast(`${ids.length}명의 참가자가 삭제되었습니다.`, 'success');
   await loadAdminData();
 });
 els.closeModalBtn.addEventListener('click', closeParticipantModal);
